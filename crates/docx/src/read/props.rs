@@ -237,6 +237,14 @@ impl PropCtx {
         if e.attr("w:val") == Some("nil") {
             return None;
         }
+        // A percentage pattern (`pct5` … `pct95`, ECMA-376 §17.18.78) paints that share of the
+        // pattern colour over the fill, so it reads as the blend of the two: `auto` is black for
+        // the pattern and white for the fill, as Word draws them.
+        if let Some(pct) = e.attr("w:val").and_then(pattern_percent) {
+            let pattern = self.theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| e.attr("w:color").and_then(Rgb::parse));
+            let fill = self.theme_color(e, "w:themeFill", "w:themeFillTint", "w:themeFillShade").or_else(|| e.attr("w:fill").and_then(Rgb::parse));
+            return Some(blend(pattern.unwrap_or(Rgb(0, 0, 0)), fill.unwrap_or(Rgb(255, 255, 255)), pct));
+        }
         if let Some(c) = self.theme_color(e, "w:themeFill", "w:themeFillTint", "w:themeFillShade") {
             return Some(c);
         }
@@ -529,6 +537,24 @@ pub(crate) fn tab_leader(v: &str) -> TabLeader {
 }
 
 /// `w:shd/@w:fill` (a solid fill colour; `auto` = none), ignoring theme fills ([`PropCtx::shd_fill`]).
+/// The share of the pattern colour (0–1) a `pctN` shading pattern paints (`pct5` … `pct95`;
+/// `pct12`, `pct37`, `pct62` and `pct87` are 12.5 % steps). `None` for any other pattern.
+fn pattern_percent(v: &str) -> Option<f32> {
+    let n: u32 = v.trim().strip_prefix("pct")?.parse().ok()?;
+    let share = match n {
+        12 | 37 | 62 | 87 => n as f32 + 0.5,
+        1..=99 => n as f32,
+        _ => return None,
+    };
+    Some(share / 100.0)
+}
+
+/// `share` of `pattern` painted over `fill`.
+fn blend(pattern: Rgb, fill: Rgb, share: f32) -> Rgb {
+    let mix = |p: u8, f: u8| (f32::from(p) * share + f32::from(f) * (1.0 - share)).round().clamp(0.0, 255.0) as u8;
+    Rgb(mix(pattern.0, fill.0), mix(pattern.1, fill.1), mix(pattern.2, fill.2))
+}
+
 fn shd_fill(e: &El) -> Option<Rgb> {
     let fill = e.attr("w:fill").and_then(Rgb::parse);
     if fill.is_some() {
@@ -630,6 +656,7 @@ impl PropCtx {
                 }
                 "w:jc" => t.align = k.attr("w:val").map(align),
                 "w:tblInd" => t.indent = tw(k, "w:w"),
+                "w:tblCellSpacing" => t.cell_spacing = cell_spacing(k),
                 "w:tblBorders" => t.borders = Some(self.table_borders(k)),
                 "w:shd" => t.shading = self.shd_fill(k),
                 "w:tblLayout" => t.fixed = k.attr("w:type") == Some("fixed"),
@@ -703,10 +730,20 @@ pub fn trpr(e: &El) -> RowProps {
             "w:gridAfter" => r.grid_after = k.attr("w:val").and_then(u32_of).unwrap_or(0).min(63),
             "w:wBefore" => r.w_before = gap_width(k),
             "w:wAfter" => r.w_after = gap_width(k),
+            "w:tblCellSpacing" => r.cell_spacing = cell_spacing(k),
             _ => {}
         }
     }
     r
+}
+
+/// `w:tblCellSpacing` in points: a width in twips (`dxa`, the only unit Word writes), clamped;
+/// `nil`, a percentage or junk is none.
+fn cell_spacing(k: &El) -> Option<f32> {
+    match k.attr("w:type") {
+        None | Some("dxa") => tw(k, "w:w").filter(|v| *v > 0.0).map(|v| v.min(1584.0)),
+        _ => None,
+    }
 }
 
 /// `w:wBefore`/`w:wAfter` in points: only a width in twips (`dxa`) is kept.
@@ -897,7 +934,11 @@ pub fn sectpr(pc: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     _ => PageVAlign::Top,
                 }
             }
-            "w:pgBorders" => s.page_borders = Some(pc.borders(k)),
+            "w:pgBorders" => {
+                s.page_borders = Some(pc.borders(k));
+                // Measured from the text unless the file says the page edge (§17.6.10).
+                s.page_borders_from_text = k.attr("w:offsetFrom").map(str::trim) != Some("page");
+            }
             "w:docGrid" => {
                 let mut g = DocGrid::default();
                 if let Some(t) = k.attr("w:type").and_then(DocGridType::from_ooxml) {

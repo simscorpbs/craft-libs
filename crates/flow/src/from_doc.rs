@@ -376,9 +376,9 @@ fn frame_freeform(corner: Option<u32>, w: f32, h: f32) -> craft_wordmodel::freef
     use craft_wordmodel::freeform::{FreePath, Freeform};
     let (w, h) = (craft_wordmodel::geom::finite(w).max(0.0), craft_wordmodel::geom::finite(h).max(0.0));
     let t = craft_wordmodel::connector::frame_width(corner, w, h);
-    let mut paths = vec![FreePath { pts: vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], closed: true }];
+    let mut paths = vec![FreePath { pts: vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], closed: true, joined: false }];
     if w - 2.0 * t > 0.0 && h - 2.0 * t > 0.0 {
-        paths.push(FreePath { pts: vec![[t, t], [t, h - t], [w - t, h - t], [w - t, t]], closed: true });
+        paths.push(FreePath { pts: vec![[t, t], [t, h - t], [w - t, h - t], [w - t, t]], closed: true, joined: false });
     }
     Freeform { w, h, paths, ..Default::default() }
 }

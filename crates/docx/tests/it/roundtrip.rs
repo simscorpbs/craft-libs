@@ -2348,7 +2348,7 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
     let triangle = Freeform {
         w: 40.0,
         h: 40.0,
-        paths: vec![FreePath { pts: vec![[0.0, 40.0], [20.0, 0.0], [40.0, 40.0]], closed: true }],
+        paths: vec![FreePath { pts: vec![[0.0, 40.0], [20.0, 0.0], [40.0, 40.0]], closed: true, joined: false }],
         ..Default::default()
     };
     let tri = shape(Some(Rgb(0, 0x80, 0)), 1.0, Wrap::Square, triangle);

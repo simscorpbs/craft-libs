@@ -71,6 +71,15 @@ impl InkTool {
 pub struct FreePath {
     pub pts: Vec<[f32; 2]>,
     pub closed: bool,
+    /// Continues the path before it: another subpath of the same DrawingML `a:path`, such as a
+    /// letter's counter or a ring's hole. Joined closed paths are filled together with the
+    /// even-odd rule, so an outline inside another cuts a hole in it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub joined: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// A freeform shape's geometry: paths in a `w` × `h` coordinate space that is stretched over the
